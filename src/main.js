@@ -15,6 +15,7 @@ import {
   savePhotoToArchive,
   updateArchivePhotoTheme,
 } from './archiveDb.js';
+import { inpaintCanvasWithStrokes } from './inpaint.js';
 
 const PREVIEW_MAX_EDGE = 1400;
 
@@ -23,6 +24,7 @@ function cloneAdj(adj) {
 }
 
 const state = {
+  originalImg: null,
   sourceImg: null,
   sourceName: 'foto',
   adj: cloneAdj(DEFAULT_ADJUSTMENTS),
@@ -38,6 +40,9 @@ const state = {
   archiveFilterTheme: 'all',
   archiveSearch: '',
   archiveThumbUrls: [],
+  brushSizePx: 28,
+  removeStrokes: [],
+  isPaintingMask: false,
 };
 
 const els = {
@@ -75,6 +80,7 @@ const els = {
   canvasFrame: document.getElementById('canvas-frame'),
   previewCanvas: document.getElementById('preview-canvas'),
   beforeCanvas: document.getElementById('before-canvas'),
+  maskCanvas: document.getElementById('mask-canvas'),
   splitHandle: document.getElementById('split-handle'),
   cropOverlay: document.getElementById('crop-overlay'),
   histogramCanvas: document.getElementById('histogram-canvas'),
@@ -86,6 +92,11 @@ const els = {
   flipHBtn: document.getElementById('flip-h-btn'),
   flipVBtn: document.getElementById('flip-v-btn'),
   aspectButtons: document.getElementById('aspect-buttons'),
+  brushSizeInput: document.getElementById('brush-size-input'),
+  brushSizeVal: document.getElementById('brush-size-val'),
+  removeAutoApply: document.getElementById('remove-auto-apply'),
+  removeApplyBtn: document.getElementById('remove-apply-btn'),
+  removeClearBtn: document.getElementById('remove-clear-btn'),
   exportDialog: document.getElementById('export-dialog'),
   exportForm: document.getElementById('export-form'),
   exportName: document.getElementById('export-name'),
@@ -144,19 +155,26 @@ function syncControlsFromState() {
   els.resetAllBtn.disabled = !state.sourceImg;
   els.saveArchiveBtn.disabled = !state.sourceImg;
   els.exportBtn.disabled = !state.sourceImg;
+
+  const hasMask = state.removeStrokes.length > 0;
+  els.removeApplyBtn.disabled = !state.sourceImg || !hasMask;
+  els.removeClearBtn.disabled = !state.sourceImg || !hasMask;
 }
 
 function pushHistorySnapshot() {
-  state.history.push(cloneAdj(state.adj));
-  if (state.history.length > 40) state.history.shift();
+  state.history.push({ adj: cloneAdj(state.adj), sourceImg: state.sourceImg });
+  if (state.history.length > 30) state.history.shift();
   state.future = [];
   syncControlsFromState();
 }
 
 function undo() {
   if (!state.history.length) return;
-  state.future.push(cloneAdj(state.adj));
-  state.adj = state.history.pop();
+  state.future.push({ adj: cloneAdj(state.adj), sourceImg: state.sourceImg });
+  const prev = state.history.pop();
+  state.adj = prev.adj;
+  state.sourceImg = prev.sourceImg;
+  state.removeStrokes = [];
   state.activePreset = '';
   syncControlsFromState();
   scheduleRender();
@@ -164,11 +182,54 @@ function undo() {
 
 function redo() {
   if (!state.future.length) return;
-  state.history.push(cloneAdj(state.adj));
-  state.adj = state.future.pop();
+  state.history.push({ adj: cloneAdj(state.adj), sourceImg: state.sourceImg });
+  const next = state.future.pop();
+  state.adj = next.adj;
+  state.sourceImg = next.sourceImg;
+  state.removeStrokes = [];
   state.activePreset = '';
   syncControlsFromState();
   scheduleRender();
+}
+
+function redrawMaskOverlay() {
+  const showMask = state.activeTab === 'remove' && Boolean(state.sourceImg) && !state.compareMode;
+  els.maskCanvas.classList.toggle('hidden', !showMask);
+  if (!showMask) return;
+
+  const w = els.previewCanvas.width;
+  const h = els.previewCanvas.height;
+  if (els.maskCanvas.width !== w || els.maskCanvas.height !== h) {
+    els.maskCanvas.width = w;
+    els.maskCanvas.height = h;
+  }
+  const ctx = els.maskCanvas.getContext('2d');
+  ctx.clearRect(0, 0, w, h);
+
+  const longEdge = Math.max(w, h);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(217, 130, 43, 0.58)';
+  ctx.fillStyle = 'rgba(217, 130, 43, 0.58)';
+
+  for (const stroke of state.removeStrokes) {
+    const r = Math.max(2, stroke.radiusNorm * longEdge);
+    const pts = stroke.points;
+    if (!pts.length) continue;
+    if (pts.length === 1) {
+      ctx.beginPath();
+      ctx.arc(pts[0].x * w, pts[0].y * h, r, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.lineWidth = r * 2;
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x * w, pts[0].y * h);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i].x * w, pts[i].y * h);
+      }
+      ctx.stroke();
+    }
+  }
 }
 
 function updateSplitVisuals() {
@@ -180,6 +241,7 @@ function updateSplitVisuals() {
     els.beforeCanvas.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
     els.splitHandle.style.left = `${pct}%`;
   }
+  redrawMaskOverlay();
 }
 
 function renderPreview() {
@@ -253,11 +315,13 @@ function loadPhotoFile(file) {
   const img = new Image();
   img.onload = () => {
     URL.revokeObjectURL(url);
+    state.originalImg = img;
     state.sourceImg = img;
     state.sourceName = file.name.replace(/\.[^.]+$/, '') || 'foto';
     state.adj = cloneAdj(DEFAULT_ADJUSTMENTS);
     state.history = [];
     state.future = [];
+    state.removeStrokes = [];
     state.compareMode = false;
     state.activePreset = 'original';
 
@@ -494,7 +558,9 @@ function initStudio() {
   els.resetAllBtn.addEventListener('click', () => {
     if (!state.sourceImg) return;
     pushHistorySnapshot();
+    state.sourceImg = state.originalImg || state.sourceImg;
     state.adj = cloneAdj(DEFAULT_ADJUSTMENTS);
+    state.removeStrokes = [];
     state.activePreset = 'original';
     syncControlsFromState();
     scheduleRender();
@@ -971,6 +1037,103 @@ function initStudio() {
       loadPhotoFile(file);
     }
   });
+
+  // Object Removal (Brush Mask + Local Inpainting)
+  const applyObjectRemoval = async () => {
+    if (!state.sourceImg || state.removeStrokes.length === 0) return;
+
+    els.removeApplyBtn.disabled = true;
+    els.removeApplyBtn.textContent = 'Rimozione in corso…';
+    els.stageStatus.textContent = 'Ricostruzione sfondo in corso…';
+    await new Promise((r) => setTimeout(r, 25));
+
+    try {
+      pushHistorySnapshot();
+      // Bake current geometry up to 2400px long edge so removal is crisp and fast
+      const workCanvas = renderGeometryToCanvas(state.sourceImg, state.adj, 2400);
+      const changed = inpaintCanvasWithStrokes(workCanvas, state.removeStrokes);
+
+      if (changed) {
+        const bakedUrl = workCanvas.toDataURL('image/png');
+        const cleanedImg = await new Promise((resolve, reject) => {
+          const im = new Image();
+          im.onload = () => resolve(im);
+          im.onerror = reject;
+          im.src = bakedUrl;
+        });
+        state.sourceImg = cleanedImg;
+        // Geometry was already baked into cleanedImg; reset geometry transforms while keeping all light/color/style sliders
+        state.adj.rotate = 0;
+        state.adj.straighten = 0;
+        state.adj.flipH = false;
+        state.adj.flipV = false;
+        state.adj.crop = { x: 0, y: 0, w: 1, h: 1 };
+        state.adj.aspect = 'free';
+      }
+
+      state.removeStrokes = [];
+      els.stageStatus.textContent = 'Oggetto rimosso · Puoi annullare con Ctrl+Z';
+      syncControlsFromState();
+      scheduleRender();
+    } finally {
+      els.removeApplyBtn.textContent = 'Rimuovi selezione';
+      syncControlsFromState();
+    }
+  };
+
+  els.brushSizeInput.addEventListener('input', () => {
+    state.brushSizePx = Number(els.brushSizeInput.value);
+    els.brushSizeVal.textContent = `${state.brushSizePx} px`;
+  });
+
+  els.removeClearBtn.addEventListener('click', () => {
+    state.removeStrokes = [];
+    syncControlsFromState();
+    redrawMaskOverlay();
+  });
+
+  els.removeApplyBtn.addEventListener('click', applyObjectRemoval);
+
+  const getMaskPoint = (e) => {
+    const rect = els.maskCanvas.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)),
+      y: Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height)),
+      longCss: Math.max(rect.width, rect.height),
+    };
+  };
+
+  els.maskCanvas.addEventListener('pointerdown', (e) => {
+    if (state.activeTab !== 'remove' || !state.sourceImg) return;
+    e.preventDefault();
+    state.isPaintingMask = true;
+    els.maskCanvas.setPointerCapture(e.pointerId);
+    const pt = getMaskPoint(e);
+    const radiusNorm = (state.brushSizePx * 0.5) / Math.max(1, pt.longCss);
+    state.removeStrokes.push({ points: [{ x: pt.x, y: pt.y }], radiusNorm });
+    syncControlsFromState();
+    redrawMaskOverlay();
+  });
+
+  els.maskCanvas.addEventListener('pointermove', (e) => {
+    if (!state.isPaintingMask) return;
+    const pt = getMaskPoint(e);
+    const current = state.removeStrokes[state.removeStrokes.length - 1];
+    if (current) {
+      current.points.push({ x: pt.x, y: pt.y });
+      redrawMaskOverlay();
+    }
+  });
+
+  const finishStroke = () => {
+    if (!state.isPaintingMask) return;
+    state.isPaintingMask = false;
+    if (els.removeAutoApply.checked && state.removeStrokes.length > 0) {
+      applyObjectRemoval();
+    }
+  };
+  els.maskCanvas.addEventListener('pointerup', finishStroke);
+  els.maskCanvas.addEventListener('pointercancel', finishStroke);
 
   // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {

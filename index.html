@@ -122,6 +122,7 @@
           <div id="canvas-frame" class="canvas-frame">
             <canvas id="preview-canvas"></canvas>
             <canvas id="before-canvas" class="before-canvas hidden"></canvas>
+            <canvas id="mask-canvas" class="mask-canvas hidden"></canvas>
             <div id="split-handle" class="split-handle hidden" aria-label="Divisore Prima e Dopo">
               <span class="split-label split-label-left">PRIMA</span>
               <span class="split-knob">⇆</span>
@@ -152,6 +153,7 @@
           <button type="button" class="itab" data-tab="color" role="tab" aria-selected="false">Colore</button>
           <button type="button" class="itab" data-tab="style" role="tab" aria-selected="false">Stile</button>
           <button type="button" class="itab" data-tab="crop" role="tab" aria-selected="false">Ritaglia</button>
+          <button type="button" class="itab" data-tab="remove" role="tab" aria-selected="false">Rimuovi</button>
         </nav>
 
         <div class="inspector-body">
@@ -254,6 +256,31 @@
               </div>
               <p class="crop-hint">Scegli una proporzione fotografica (ritaglio centrato) oppure torna su Originale.</p>
             </div>
+          </div>
+
+          <!-- RIMUOVI OGGETTI -->
+          <div class="tab-pane hidden" data-pane="remove">
+            <p class="remove-intro">
+              Pennella sopra l'oggetto, il ramo, il filo o la macchia da eliminare, poi clicca <strong>Rimuovi selezione</strong>.
+            </p>
+            <div class="slider-group">
+              <div class="slider-label">
+                <span>Dimensione pennello</span>
+                <span id="brush-size-val" class="slider-val mono">28 px</span>
+              </div>
+              <input id="brush-size-input" type="range" min="8" max="120" step="2" value="28" />
+            </div>
+            <label class="toggle-row">
+              <input id="remove-auto-apply" type="checkbox" />
+              <span>Rimuovi subito al rilascio (pennello rapido)</span>
+            </label>
+            <div class="remove-actions">
+              <button id="remove-apply-btn" type="button" class="btn btn-primary" disabled>Rimuovi selezione</button>
+              <button id="remove-clear-btn" type="button" class="btn btn-secondary btn-sm" disabled>Cancella pennellate</button>
+            </div>
+            <p class="crop-hint">
+              Puoi sempre annullare ogni rimozione con <strong>Annulla (Ctrl+Z)</strong>. Per oggetti grandi, procedi a piccoli tratti.
+            </p>
           </div>
         </div>
       </aside>
