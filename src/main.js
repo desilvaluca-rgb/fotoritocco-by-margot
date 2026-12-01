@@ -1,0 +1,510 @@
+import './styles.css';
+import { initAuthGate } from './authGate.js';
+import { DEFAULT_ADJUSTMENTS, PHOTO_PRESETS } from './presets.js';
+import {
+  applyPhotographicPipeline,
+  drawHistogram,
+  renderGeometryToCanvas,
+} from './engine.js';
+
+const PREVIEW_MAX_EDGE = 1400;
+
+function cloneAdj(adj) {
+  return { ...adj, crop: { ...adj.crop } };
+}
+
+const state = {
+  sourceImg: null,
+  sourceName: 'foto',
+  adj: cloneAdj(DEFAULT_ADJUSTMENTS),
+  history: [],
+  future: [],
+  compareMode: false,
+  splitPos: 0.5,
+  activePreset: 'original',
+  activeTab: 'light',
+  renderRaf: null,
+};
+
+const els = {
+  fileInput: document.getElementById('file-input'),
+  openBtn: document.getElementById('open-btn'),
+  undoBtn: document.getElementById('undo-btn'),
+  redoBtn: document.getElementById('redo-btn'),
+  compareBtn: document.getElementById('compare-btn'),
+  resetAllBtn: document.getElementById('reset-all-btn'),
+  exportBtn: document.getElementById('export-btn'),
+  photoInfo: document.getElementById('photo-info'),
+  emptyDropzone: document.getElementById('empty-dropzone'),
+  canvasStage: document.getElementById('canvas-stage'),
+  canvasFrame: document.getElementById('canvas-frame'),
+  previewCanvas: document.getElementById('preview-canvas'),
+  beforeCanvas: document.getElementById('before-canvas'),
+  splitHandle: document.getElementById('split-handle'),
+  cropOverlay: document.getElementById('crop-overlay'),
+  histogramCanvas: document.getElementById('histogram-canvas'),
+  stageStatus: document.getElementById('stage-status'),
+  bwToggle: document.getElementById('bw-toggle'),
+  presetsGrid: document.getElementById('presets-grid'),
+  rotLeftBtn: document.getElementById('rot-left-btn'),
+  rotRightBtn: document.getElementById('rot-right-btn'),
+  flipHBtn: document.getElementById('flip-h-btn'),
+  flipVBtn: document.getElementById('flip-v-btn'),
+  aspectButtons: document.getElementById('aspect-buttons'),
+  exportDialog: document.getElementById('export-dialog'),
+  exportForm: document.getElementById('export-form'),
+  exportName: document.getElementById('export-name'),
+  exportFormat: document.getElementById('export-format'),
+  exportQualityRow: document.getElementById('export-quality-row'),
+  exportQuality: document.getElementById('export-quality'),
+  exportQualityVal: document.getElementById('export-quality-val'),
+  exportMaxDim: document.getElementById('export-max-dim'),
+  exportCloseBtn: document.getElementById('export-close-btn'),
+  exportCancelBtn: document.getElementById('export-cancel-btn'),
+  exportSubmitBtn: document.getElementById('export-submit-btn'),
+};
+
+function formatSliderValue(key, val) {
+  if (key === 'exposure') {
+    const n = Number(val);
+    return `${n > 0 ? '+' : ''}${n.toFixed(2)} EV`;
+  }
+  if (key === 'straighten') {
+    const n = Number(val);
+    return `${n > 0 ? '+' : ''}${n.toFixed(1)}°`;
+  }
+  const n = Math.round(Number(val));
+  return n > 0 ? `+${n}` : String(n);
+}
+
+function syncControlsFromState() {
+  document.querySelectorAll('[data-input]').forEach((input) => {
+    const key = input.dataset.input;
+    input.value = state.adj[key];
+    const label = document.querySelector(`[data-val="${key}"]`);
+    if (label) label.textContent = formatSliderValue(key, state.adj[key]);
+  });
+  els.bwToggle.checked = Boolean(state.adj.bw);
+
+  els.presetsGrid.querySelectorAll('.preset-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.preset === state.activePreset);
+  });
+
+  els.aspectButtons.querySelectorAll('.aspect-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.aspect === state.adj.aspect);
+  });
+
+  els.undoBtn.disabled = !state.sourceImg || state.history.length === 0;
+  els.redoBtn.disabled = !state.sourceImg || state.future.length === 0;
+  els.compareBtn.disabled = !state.sourceImg;
+  els.compareBtn.classList.toggle('active', state.compareMode);
+  els.resetAllBtn.disabled = !state.sourceImg;
+  els.exportBtn.disabled = !state.sourceImg;
+}
+
+function pushHistorySnapshot() {
+  state.history.push(cloneAdj(state.adj));
+  if (state.history.length > 40) state.history.shift();
+  state.future = [];
+  syncControlsFromState();
+}
+
+function undo() {
+  if (!state.history.length) return;
+  state.future.push(cloneAdj(state.adj));
+  state.adj = state.history.pop();
+  state.activePreset = '';
+  syncControlsFromState();
+  scheduleRender();
+}
+
+function redo() {
+  if (!state.future.length) return;
+  state.history.push(cloneAdj(state.adj));
+  state.adj = state.future.pop();
+  state.activePreset = '';
+  syncControlsFromState();
+  scheduleRender();
+}
+
+function updateSplitVisuals() {
+  const show = state.compareMode && Boolean(state.sourceImg);
+  els.beforeCanvas.classList.toggle('hidden', !show);
+  els.splitHandle.classList.toggle('hidden', !show);
+  if (show) {
+    const pct = Math.round(state.splitPos * 100);
+    els.beforeCanvas.style.clipPath = `inset(0 ${100 - pct}% 0 0)`;
+    els.splitHandle.style.left = `${pct}%`;
+  }
+}
+
+function renderPreview() {
+  if (!state.sourceImg) return;
+
+  // Render geometry-adjusted frame (Before)
+  const geoCanvas = renderGeometryToCanvas(state.sourceImg, state.adj, PREVIEW_MAX_EDGE);
+  const w = geoCanvas.width;
+  const h = geoCanvas.height;
+
+  els.beforeCanvas.width = w;
+  els.beforeCanvas.height = h;
+  els.beforeCanvas.getContext('2d').drawImage(geoCanvas, 0, 0);
+
+  // Process pixels for After
+  const gctx = geoCanvas.getContext('2d', { willReadFrequently: true });
+  const imgData = gctx.getImageData(0, 0, w, h);
+  applyPhotographicPipeline(imgData, state.adj);
+
+  els.previewCanvas.width = w;
+  els.previewCanvas.height = h;
+  els.previewCanvas.getContext('2d').putImageData(imgData, 0, 0);
+
+  // Live RGB histogram
+  drawHistogram(els.histogramCanvas, imgData);
+
+  // Crop overlay visible when on crop tab
+  els.cropOverlay.classList.toggle('hidden', state.activeTab !== 'crop');
+  updateSplitVisuals();
+}
+
+function scheduleRender() {
+  if (state.renderRaf) cancelAnimationFrame(state.renderRaf);
+  state.renderRaf = requestAnimationFrame(() => {
+    state.renderRaf = null;
+    renderPreview();
+  });
+}
+
+function applyAspectCrop(aspect) {
+  if (!state.sourceImg) return;
+  pushHistorySnapshot();
+  state.adj.aspect = aspect;
+
+  if (aspect === 'free') {
+    state.adj.crop = { x: 0, y: 0, w: 1, h: 1 };
+  } else {
+    const [aw, ah] = aspect.split(':').map(Number);
+    const targetRatio = aw / ah;
+    const rot90 = state.adj.rotate === 90 || state.adj.rotate === 270;
+    const srcW = rot90 ? state.sourceImg.naturalHeight : state.sourceImg.naturalWidth;
+    const srcH = rot90 ? state.sourceImg.naturalWidth : state.sourceImg.naturalHeight;
+    const curRatio = srcW / srcH;
+
+    if (curRatio > targetRatio) {
+      const wNorm = targetRatio / curRatio;
+      state.adj.crop = { x: (1 - wNorm) / 2, y: 0, w: wNorm, h: 1 };
+    } else {
+      const hNorm = curRatio / targetRatio;
+      state.adj.crop = { x: 0, y: (1 - hNorm) / 2, w: 1, h: hNorm };
+    }
+  }
+
+  syncControlsFromState();
+  scheduleRender();
+}
+
+function loadPhotoFile(file) {
+  if (!file || !file.type.startsWith('image/')) return;
+  const url = URL.createObjectURL(file);
+  const img = new Image();
+  img.onload = () => {
+    URL.revokeObjectURL(url);
+    state.sourceImg = img;
+    state.sourceName = file.name.replace(/\.[^.]+$/, '') || 'foto';
+    state.adj = cloneAdj(DEFAULT_ADJUSTMENTS);
+    state.history = [];
+    state.future = [];
+    state.compareMode = false;
+    state.activePreset = 'original';
+
+    els.photoInfo.textContent = `${file.name} · ${img.naturalWidth}×${img.naturalHeight} px`;
+    els.emptyDropzone.classList.add('hidden');
+    els.canvasStage.classList.remove('hidden');
+    syncControlsFromState();
+    scheduleRender();
+  };
+  img.onerror = () => {
+    URL.revokeObjectURL(url);
+    els.stageStatus.textContent = 'Impossibile aprire questo file immagine.';
+  };
+  img.src = url;
+}
+
+async function handleExport(e) {
+  e.preventDefault();
+  if (!state.sourceImg) return;
+
+  els.exportSubmitBtn.disabled = true;
+  els.exportSubmitBtn.textContent = 'Elaborazione…';
+
+  // Let UI paint the busy state before full-res pixel work
+  await new Promise((r) => setTimeout(r, 30));
+
+  try {
+    const maxDim = Number(els.exportMaxDim.value || 0);
+    const fullCanvas = renderGeometryToCanvas(state.sourceImg, state.adj, maxDim);
+    const ctx = fullCanvas.getContext('2d', { willReadFrequently: true });
+    const imgData = ctx.getImageData(0, 0, fullCanvas.width, fullCanvas.height);
+    applyPhotographicPipeline(imgData, state.adj);
+    ctx.putImageData(imgData, 0, 0);
+
+    const mime = els.exportFormat.value;
+    const ext = els.exportFormat.selectedOptions[0]?.dataset.ext || 'jpg';
+    const quality = mime === 'image/png' ? undefined : Number(els.exportQuality.value) / 100;
+
+    const blob = await new Promise((resolve) => fullCanvas.toBlob(resolve, mime, quality));
+    if (!blob) throw new Error('Esportazione non riuscita');
+
+    const base = (els.exportName.value || `${state.sourceName}_margot`).trim().replace(/\.[^.]+$/, '');
+    const dlUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = dlUrl;
+    a.download = `${base}.${ext}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(dlUrl), 5000);
+    els.exportDialog.close();
+  } finally {
+    els.exportSubmitBtn.disabled = false;
+    els.exportSubmitBtn.textContent = 'Scarica foto';
+  }
+}
+
+function buildPresetsUI() {
+  els.presetsGrid.innerHTML = '';
+  for (const preset of PHOTO_PRESETS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'preset-btn';
+    btn.dataset.preset = preset.id;
+
+    const name = document.createElement('span');
+    name.className = 'preset-name';
+    name.textContent = preset.name;
+
+    const desc = document.createElement('span');
+    desc.className = 'preset-desc';
+    desc.textContent = preset.desc;
+
+    btn.append(name, desc);
+    btn.addEventListener('click', () => {
+      if (!state.sourceImg) return;
+      pushHistorySnapshot();
+      Object.assign(state.adj, preset.values);
+      state.activePreset = preset.id;
+      syncControlsFromState();
+      scheduleRender();
+    });
+    els.presetsGrid.appendChild(btn);
+  }
+}
+
+function initStudio() {
+  buildPresetsUI();
+  syncControlsFromState();
+
+  // Open photo
+  els.openBtn.addEventListener('click', () => els.fileInput.click());
+  els.emptyDropzone.addEventListener('click', () => els.fileInput.click());
+  els.emptyDropzone.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      els.fileInput.click();
+    }
+  });
+  els.fileInput.addEventListener('change', (e) => {
+    if (e.target.files?.[0]) loadPhotoFile(e.target.files[0]);
+    els.fileInput.value = '';
+  });
+
+  // Drag & drop anywhere on stage
+  const dropTargets = [els.emptyDropzone, els.canvasStage];
+  dropTargets.forEach((target) => {
+    ['dragenter', 'dragover'].forEach((evt) => {
+      target.addEventListener(evt, (e) => {
+        e.preventDefault();
+        els.emptyDropzone.classList.add('drag-over');
+      });
+    });
+    ['dragleave', 'drop'].forEach((evt) => {
+      target.addEventListener(evt, (e) => {
+        e.preventDefault();
+        els.emptyDropzone.classList.remove('drag-over');
+      });
+    });
+    target.addEventListener('drop', (e) => {
+      const file = e.dataTransfer?.files?.[0];
+      if (file) loadPhotoFile(file);
+    });
+  });
+
+  // Inspector tabs
+  document.querySelectorAll('.itab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      const id = tab.dataset.tab;
+      state.activeTab = id;
+      document.querySelectorAll('.itab').forEach((t) => {
+        const active = t.dataset.tab === id;
+        t.classList.toggle('active', active);
+        t.setAttribute('aria-selected', String(active));
+      });
+      document.querySelectorAll('.tab-pane').forEach((pane) => {
+        pane.classList.toggle('hidden', pane.dataset.pane !== id);
+      });
+      if (state.sourceImg) scheduleRender();
+    });
+  });
+
+  // Sliders (snapshot on pointerdown, live update on input, double-click to reset)
+  document.querySelectorAll('[data-input]').forEach((input) => {
+    const key = input.dataset.input;
+    let snapped = false;
+
+    const snapOnce = () => {
+      if (!snapped && state.sourceImg) {
+        pushHistorySnapshot();
+        snapped = true;
+      }
+    };
+    input.addEventListener('pointerdown', snapOnce);
+    input.addEventListener('change', () => {
+      snapped = false;
+    });
+
+    input.addEventListener('input', () => {
+      state.adj[key] = Number(input.value);
+      state.activePreset = '';
+      const valEl = document.querySelector(`[data-val="${key}"]`);
+      if (valEl) valEl.textContent = formatSliderValue(key, state.adj[key]);
+      scheduleRender();
+    });
+
+    const resetSingle = () => {
+      if (!state.sourceImg) return;
+      pushHistorySnapshot();
+      state.adj[key] = DEFAULT_ADJUSTMENTS[key];
+      state.activePreset = '';
+      syncControlsFromState();
+      scheduleRender();
+    };
+    input.addEventListener('dblclick', resetSingle);
+    const group = input.closest('.slider-group');
+    group?.querySelector('.slider-label')?.addEventListener('dblclick', resetSingle);
+  });
+
+  // B&W toggle
+  els.bwToggle.addEventListener('change', () => {
+    if (!state.sourceImg) return;
+    pushHistorySnapshot();
+    state.adj.bw = els.bwToggle.checked;
+    state.activePreset = '';
+    syncControlsFromState();
+    scheduleRender();
+  });
+
+  // Geometry buttons
+  els.rotLeftBtn.addEventListener('click', () => {
+    if (!state.sourceImg) return;
+    pushHistorySnapshot();
+    state.adj.rotate = (state.adj.rotate + 270) % 360;
+    syncControlsFromState();
+    scheduleRender();
+  });
+  els.rotRightBtn.addEventListener('click', () => {
+    if (!state.sourceImg) return;
+    pushHistorySnapshot();
+    state.adj.rotate = (state.adj.rotate + 90) % 360;
+    syncControlsFromState();
+    scheduleRender();
+  });
+  els.flipHBtn.addEventListener('click', () => {
+    if (!state.sourceImg) return;
+    pushHistorySnapshot();
+    state.adj.flipH = !state.adj.flipH;
+    syncControlsFromState();
+    scheduleRender();
+  });
+  els.flipVBtn.addEventListener('click', () => {
+    if (!state.sourceImg) return;
+    pushHistorySnapshot();
+    state.adj.flipV = !state.adj.flipV;
+    syncControlsFromState();
+    scheduleRender();
+  });
+
+  // Aspect crop buttons
+  els.aspectButtons.querySelectorAll('.aspect-btn').forEach((btn) => {
+    btn.addEventListener('click', () => applyAspectCrop(btn.dataset.aspect));
+  });
+
+  // Topbar actions
+  els.undoBtn.addEventListener('click', undo);
+  els.redoBtn.addEventListener('click', redo);
+  els.compareBtn.addEventListener('click', () => {
+    if (!state.sourceImg) return;
+    state.compareMode = !state.compareMode;
+    syncControlsFromState();
+    updateSplitVisuals();
+  });
+  els.resetAllBtn.addEventListener('click', () => {
+    if (!state.sourceImg) return;
+    pushHistorySnapshot();
+    state.adj = cloneAdj(DEFAULT_ADJUSTMENTS);
+    state.activePreset = 'original';
+    syncControlsFromState();
+    scheduleRender();
+  });
+
+  // Split drag handle
+  let draggingSplit = false;
+  const moveSplit = (clientX) => {
+    const rect = els.canvasFrame.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    state.splitPos = Math.max(0.02, Math.min(0.98, (clientX - rect.left) / rect.width));
+    updateSplitVisuals();
+  };
+  els.splitHandle.addEventListener('pointerdown', (e) => {
+    draggingSplit = true;
+    els.splitHandle.setPointerCapture(e.pointerId);
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (draggingSplit) moveSplit(e.clientX);
+  });
+  window.addEventListener('pointerup', () => {
+    draggingSplit = false;
+  });
+
+  // Export dialog
+  els.exportBtn.addEventListener('click', () => {
+    if (!state.sourceImg) return;
+    els.exportName.value = `${state.sourceName}_margot`;
+    els.exportDialog.showModal();
+  });
+  els.exportCloseBtn.addEventListener('click', () => els.exportDialog.close());
+  els.exportCancelBtn.addEventListener('click', () => els.exportDialog.close());
+  els.exportFormat.addEventListener('change', () => {
+    els.exportQualityRow.classList.toggle('hidden', els.exportFormat.value === 'image/png');
+  });
+  els.exportQuality.addEventListener('input', () => {
+    els.exportQualityVal.textContent = `${els.exportQuality.value}%`;
+  });
+  els.exportForm.addEventListener('submit', handleExport);
+
+  // Keyboard shortcuts
+  window.addEventListener('keydown', (e) => {
+    if (!state.sourceImg || e.target.matches('input, textarea, select')) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      if (e.shiftKey) redo();
+      else undo();
+    } else if (e.key === '\\') {
+      e.preventDefault();
+      state.compareMode = !state.compareMode;
+      syncControlsFromState();
+      updateSplitVisuals();
+    }
+  });
+}
+
+initAuthGate(() => initStudio());

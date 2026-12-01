@@ -1,0 +1,15 @@
+{
+  "name": "fotoritocco-by-margot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Fotoritocco by Margot — Camera oscura digitale privata nel browser (100% locale).",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "vite": "^8.4.0"
+  }
+}

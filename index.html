@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fotoritocco by Margot — Accesso Privato</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="description" content="Camera oscura digitale privata di Margot per sviluppo e fotoritocco nel browser." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;1,500&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <section id="auth-gate" class="auth-gate" aria-label="Accesso riservato">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <span class="brand-aperture" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"></circle>
+            <line x1="14.31" y1="8" x2="20.05" y2="17.94"></line>
+            <line x1="9.69" y1="8" x2="21.17" y2="8"></line>
+            <line x1="7.38" y1="12" x2="13.12" y2="2.06"></line>
+            <line x1="9.69" y1="16" x2="3.95" y2="6.06"></line>
+            <line x1="14.31" y1="16" x2="2.83" y2="16"></line>
+            <line x1="16.62" y1="12" x2="10.88" y2="21.94"></line>
+          </svg>
+        </span>
+        <div>
+          <span class="brand-title">Fotoritocco</span>
+          <span class="brand-by">by Margot</span>
+        </div>
+      </div>
+      <h1 class="auth-title">Camera oscura privata</h1>
+      <p class="auth-subtitle">Inserisci la password per accedere allo studio di fotoritocco.</p>
+      <form id="auth-form" class="auth-form" novalidate>
+        <div class="auth-input-wrap">
+          <label for="auth-password" class="sr-only">Password</label>
+          <input
+            id="auth-password"
+            type="password"
+            class="auth-input"
+            placeholder="Password"
+            autocomplete="current-password"
+            required
+          />
+          <button id="auth-toggle-visibility" type="button" class="auth-toggle-btn" aria-pressed="false">Mostra</button>
+        </div>
+        <label class="auth-remember">
+          <input id="auth-remember" type="checkbox" checked />
+          <span>Ricorda su questo dispositivo</span>
+        </label>
+        <p id="auth-error" class="auth-error" role="alert"></p>
+        <button type="submit" class="btn btn-primary auth-submit">Entra in Camera Oscura</button>
+      </form>
+    </div>
+  </section>
+
+  <div id="app-shell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-aperture" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"></circle>
+              <line x1="14.31" y1="8" x2="20.05" y2="17.94"></line>
+              <line x1="9.69" y1="8" x2="21.17" y2="8"></line>
+              <line x1="7.38" y1="12" x2="13.12" y2="2.06"></line>
+              <line x1="9.69" y1="16" x2="3.95" y2="6.06"></line>
+              <line x1="14.31" y1="16" x2="2.83" y2="16"></line>
+              <line x1="16.62" y1="12" x2="10.88" y2="21.94"></line>
+            </svg>
+          </span>
+          <span class="brand-title">Fotoritocco</span>
+          <span class="brand-by">by Margot</span>
+        </div>
+        <span id="photo-info" class="photo-info mono">Nessuna foto aperta</span>
+      </div>
+
+      <div class="topbar-actions">
+        <input id="file-input" type="file" accept="image/*" hidden />
+        <button id="open-btn" type="button" class="btn btn-secondary btn-sm">Apri foto</button>
+        <button id="undo-btn" type="button" class="btn btn-ghost btn-sm" disabled title="Annulla (Ctrl+Z)">Annulla</button>
+        <button id="redo-btn" type="button" class="btn btn-ghost btn-sm" disabled title="Ripristina (Ctrl+Shift+Z)">Ripristina</button>
+        <button id="compare-btn" type="button" class="btn btn-ghost btn-sm" disabled title="Tieni premuto o clicca per Prima / Dopo (tasto \)">Prima / Dopo</button>
+        <button id="reset-all-btn" type="button" class="btn btn-ghost btn-sm" disabled>Azzera</button>
+        <button id="export-btn" type="button" class="btn btn-primary btn-sm" disabled>Esporta</button>
+        <button id="lock-btn" type="button" class="btn btn-ghost btn-sm" title="Blocca sessione">Blocca</button>
+      </div>
+    </header>
+
+    <div class="studio-layout">
+      <main class="stage-area">
+        <div id="empty-dropzone" class="empty-dropzone" role="button" tabindex="0">
+          <div class="empty-icon" aria-hidden="true">
+            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="5" width="18" height="14" rx="2"></rect>
+              <circle cx="8.5" cy="10.5" r="1.5"></circle>
+              <polyline points="21 15 16 10 5 19"></polyline>
+            </svg>
+          </div>
+          <h2>Trascina qui una fotografia</h2>
+          <p>oppure <span class="accent-link">selezionala dal dispositivo</span> (JPG, PNG, WebP, AVIF)</p>
+          <p class="empty-hint">Elaborazione 100% locale nel browser · Esportazione a piena risoluzione</p>
+        </div>
+
+        <div id="canvas-stage" class="canvas-stage hidden">
+          <div id="canvas-frame" class="canvas-frame">
+            <canvas id="preview-canvas"></canvas>
+            <canvas id="before-canvas" class="before-canvas hidden"></canvas>
+            <div id="split-handle" class="split-handle hidden" aria-label="Divisore Prima e Dopo">
+              <span class="split-label split-label-left">PRIMA</span>
+              <span class="split-knob">⇆</span>
+              <span class="split-label split-label-right">DOPO</span>
+            </div>
+            <div id="crop-overlay" class="crop-overlay hidden">
+              <div class="crop-grid"></div>
+            </div>
+          </div>
+          <div class="stage-footer">
+            <span id="stage-status" class="mono">Doppio clic su un cursore per azzerarlo</span>
+            <span class="mono">100% locale</span>
+          </div>
+        </div>
+      </main>
+
+      <aside class="inspector" aria-label="Pannello di sviluppo">
+        <div class="histogram-box">
+          <div class="histogram-header">
+            <span>Istogramma RGB</span>
+            <span id="clip-indicator" class="mono"></span>
+          </div>
+          <canvas id="histogram-canvas" width="280" height="76"></canvas>
+        </div>
+
+        <nav class="inspector-tabs" role="tablist">
+          <button type="button" class="itab active" data-tab="light" role="tab" aria-selected="true">Luce</button>
+          <button type="button" class="itab" data-tab="color" role="tab" aria-selected="false">Colore</button>
+          <button type="button" class="itab" data-tab="style" role="tab" aria-selected="false">Stile</button>
+          <button type="button" class="itab" data-tab="crop" role="tab" aria-selected="false">Ritaglia</button>
+        </nav>
+
+        <div class="inspector-body">
+          <!-- LUCE -->
+          <div class="tab-pane" data-pane="light">
+            <div class="slider-group" data-key="exposure">
+              <div class="slider-label"><span>Esposizione</span><span class="slider-val mono" data-val="exposure">0.00 EV</span></div>
+              <input type="range" min="-2" max="2" step="0.05" value="0" data-input="exposure" />
+            </div>
+            <div class="slider-group" data-key="contrast">
+              <div class="slider-label"><span>Contrasto</span><span class="slider-val mono" data-val="contrast">0</span></div>
+              <input type="range" min="-100" max="100" step="1" value="0" data-input="contrast" />
+            </div>
+            <div class="slider-group" data-key="highlights">
+              <div class="slider-label"><span>Alte luci</span><span class="slider-val mono" data-val="highlights">0</span></div>
+              <input type="range" min="-100" max="100" step="1" value="0" data-input="highlights" />
+            </div>
+            <div class="slider-group" data-key="shadows">
+              <div class="slider-label"><span>Ombre</span><span class="slider-val mono" data-val="shadows">0</span></div>
+              <input type="range" min="-100" max="100" step="1" value="0" data-input="shadows" />
+            </div>
+            <div class="slider-group" data-key="whites">
+              <div class="slider-label"><span>Bianchi</span><span class="slider-val mono" data-val="whites">0</span></div>
+              <input type="range" min="-100" max="100" step="1" value="0" data-input="whites" />
+            </div>
+            <div class="slider-group" data-key="blacks">
+              <div class="slider-label"><span>Neri</span><span class="slider-val mono" data-val="blacks">0</span></div>
+              <input type="range" min="-100" max="100" step="1" value="0" data-input="blacks" />
+            </div>
+          </div>
+
+          <!-- COLORE -->
+          <div class="tab-pane hidden" data-pane="color">
+            <div class="slider-group" data-key="temperature">
+              <div class="slider-label"><span>Temperatura</span><span class="slider-val mono" data-val="temperature">0</span></div>
+              <input type="range" min="-100" max="100" step="1" value="0" data-input="temperature" class="temp-slider" />
+            </div>
+            <div class="slider-group" data-key="tint">
+              <div class="slider-label"><span>Tinta</span><span class="slider-val mono" data-val="tint">0</span></div>
+              <input type="range" min="-100" max="100" step="1" value="0" data-input="tint" />
+            </div>
+            <div class="slider-group" data-key="vibrance">
+              <div class="slider-label"><span>Vividezza</span><span class="slider-val mono" data-val="vibrance">0</span></div>
+              <input type="range" min="-100" max="100" step="1" value="0" data-input="vibrance" />
+            </div>
+            <div class="slider-group" data-key="saturation">
+              <div class="slider-label"><span>Saturazione</span><span class="slider-val mono" data-val="saturation">0</span></div>
+              <input type="range" min="-100" max="100" step="1" value="0" data-input="saturation" />
+            </div>
+            <label class="toggle-row">
+              <input id="bw-toggle" type="checkbox" />
+              <span>Bianco e Nero (monocromatico)</span>
+            </label>
+          </div>
+
+          <!-- STILE & DETTAGLIO -->
+          <div class="tab-pane hidden" data-pane="style">
+            <div class="slider-group" data-key="sharpen">
+              <div class="slider-label"><span>Nitidezza</span><span class="slider-val mono" data-val="sharpen">0</span></div>
+              <input type="range" min="0" max="100" step="1" value="0" data-input="sharpen" />
+            </div>
+            <div class="slider-group" data-key="vignette">
+              <div class="slider-label"><span>Vignettatura</span><span class="slider-val mono" data-val="vignette">0</span></div>
+              <input type="range" min="-100" max="100" step="1" value="0" data-input="vignette" />
+            </div>
+            <div class="slider-group" data-key="grain">
+              <div class="slider-label"><span>Grana pellicola</span><span class="slider-val mono" data-val="grain">0</span></div>
+              <input type="range" min="0" max="100" step="1" value="0" data-input="grain" />
+            </div>
+
+            <div class="presets-section">
+              <h3>Profili Pellicola</h3>
+              <div id="presets-grid" class="presets-grid"></div>
+            </div>
+          </div>
+
+          <!-- RITAGLIA & GEOMETRIA -->
+          <div class="tab-pane hidden" data-pane="crop">
+            <div class="slider-group" data-key="straighten">
+              <div class="slider-label"><span>Raddrizza orizzonte</span><span class="slider-val mono" data-val="straighten">0.0°</span></div>
+              <input type="range" min="-15" max="15" step="0.5" value="0" data-input="straighten" />
+            </div>
+
+            <div class="geo-buttons">
+              <button id="rot-left-btn" type="button" class="btn btn-secondary btn-sm">↺ -90°</button>
+              <button id="rot-right-btn" type="button" class="btn btn-secondary btn-sm">↻ +90°</button>
+              <button id="flip-h-btn" type="button" class="btn btn-secondary btn-sm">⇄ Specchia O</button>
+              <button id="flip-v-btn" type="button" class="btn btn-secondary btn-sm">⇅ Specchia V</button>
+            </div>
+
+            <div class="aspect-section">
+              <h3>Proporzioni ritaglio</h3>
+              <div id="aspect-buttons" class="aspect-grid">
+                <button type="button" class="aspect-btn active" data-aspect="free">Originale</button>
+                <button type="button" class="aspect-btn" data-aspect="3:2">3:2</button>
+                <button type="button" class="aspect-btn" data-aspect="4:3">4:3</button>
+                <button type="button" class="aspect-btn" data-aspect="4:5">4:5</button>
+                <button type="button" class="aspect-btn" data-aspect="1:1">1:1</button>
+                <button type="button" class="aspect-btn" data-aspect="16:9">16:9</button>
+              </div>
+              <p class="crop-hint">Scegli una proporzione fotografica (ritaglio centrato) oppure torna su Originale.</p>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Export dialog -->
+  <dialog id="export-dialog" class="export-dialog" aria-labelledby="export-title">
+    <div class="dialog-header">
+      <h3 id="export-title">Esporta fotografia</h3>
+      <button id="export-close-btn" type="button" class="icon-btn" aria-label="Chiudi">✕</button>
+    </div>
+    <form id="export-form" class="dialog-body">
+      <div class="form-row">
+        <label for="export-name">Nome file</label>
+        <input id="export-name" type="text" class="dark-input" value="foto_margot" required />
+      </div>
+      <div class="form-row">
+        <label for="export-format">Formato</label>
+        <select id="export-format" class="dark-select">
+          <option value="image/jpeg" data-ext="jpg" selected>JPEG (.jpg) — Ideale per foto</option>
+          <option value="image/png" data-ext="png">PNG (.png) — Senza perdita</option>
+          <option value="image/webp" data-ext="webp">WebP (.webp) — Leggero per il web</option>
+        </select>
+      </div>
+      <div id="export-quality-row" class="form-row">
+        <label for="export-quality">Qualità <span id="export-quality-val" class="mono">92%</span></label>
+        <input id="export-quality" type="range" min="60" max="100" step="1" value="92" />
+      </div>
+      <div class="form-row">
+        <label for="export-max-dim">Risoluzione uscita</label>
+        <select id="export-max-dim" class="dark-select">
+          <option value="0" selected>Piena risoluzione originale</option>
+          <option value="4096">Max 4096 px (4K)</option>
+          <option value="2560">Max 2560 px (2K)</option>
+          <option value="1920">Max 1920 px (Web / Social)</option>
+        </select>
+      </div>
+      <div class="dialog-actions">
+        <button id="export-cancel-btn" type="button" class="btn btn-ghost">Annulla</button>
+        <button id="export-submit-btn" type="submit" class="btn btn-primary">Scarica foto</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
