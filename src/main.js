@@ -535,25 +535,27 @@ function initStudio() {
   });
   els.exportForm.addEventListener('submit', handleExport);
 
-  // Google Drive modal & favorite folder
+  // Google Drive modal & favorite folder (always via Google AccountChooser)
   const DRIVE_FOLDER_KEY = 'fotoritocco_margot_drive_folder_v1';
   const DEFAULT_DRIVE_URL = 'https://drive.google.com/drive/my-drive';
+  const withAccountChooser = (targetUrl) =>
+    `https://accounts.google.com/AccountChooser?continue=${encodeURIComponent(targetUrl)}`;
 
   const loadSavedDriveFolder = () => {
     try {
       const saved = localStorage.getItem(DRIVE_FOLDER_KEY);
       if (saved && /^https:\/\/drive\.google\.com\//i.test(saved)) {
         els.driveFolderUrl.value = saved;
-        els.driveOpenLink.href = saved;
-        els.driveOpenLink.textContent = 'Apri la mia cartella Drive ↗';
-        els.driveFolderStatus.textContent = 'Cartella preferita salvata.';
+        els.driveOpenLink.href = withAccountChooser(saved);
+        els.driveOpenLink.textContent = 'Accedi alla cartella Drive ↗';
+        els.driveFolderStatus.textContent = 'Cartella preferita salvata (richiede sempre scelta account Google).';
         return;
       }
     } catch {
       // ignore
     }
-    els.driveOpenLink.href = DEFAULT_DRIVE_URL;
-    els.driveOpenLink.textContent = 'Apri il mio Google Drive ↗';
+    els.driveOpenLink.href = withAccountChooser(DEFAULT_DRIVE_URL);
+    els.driveOpenLink.textContent = 'Accedi a Google Drive ↗';
   };
   loadSavedDriveFolder();
 
@@ -574,9 +576,9 @@ function initStudio() {
     const val = els.driveFolderUrl.value.trim();
     if (!val) {
       try { localStorage.removeItem(DRIVE_FOLDER_KEY); } catch { /* ignore */ }
-      els.driveOpenLink.href = DEFAULT_DRIVE_URL;
-      els.driveOpenLink.textContent = 'Apri il mio Google Drive ↗';
-      els.driveFolderStatus.textContent = 'Ripristinato il link predefinito di Google Drive.';
+      els.driveOpenLink.href = withAccountChooser(DEFAULT_DRIVE_URL);
+      els.driveOpenLink.textContent = 'Accedi a Google Drive ↗';
+      els.driveFolderStatus.textContent = 'Ripristinato il link predefinito con scelta account Google.';
       return;
     }
     if (!/^https:\/\/drive\.google\.com\//i.test(val)) {
@@ -584,9 +586,9 @@ function initStudio() {
       return;
     }
     try { localStorage.setItem(DRIVE_FOLDER_KEY, val); } catch { /* ignore */ }
-    els.driveOpenLink.href = val;
-    els.driveOpenLink.textContent = 'Apri la mia cartella Drive ↗';
-    els.driveFolderStatus.textContent = 'Cartella salvata! Ora il pulsante aprirà direttamente questa cartella.';
+    els.driveOpenLink.href = withAccountChooser(val);
+    els.driveOpenLink.textContent = 'Accedi alla cartella Drive ↗';
+    els.driveFolderStatus.textContent = 'Cartella salvata! Si aprirà chiedendo prima le credenziali Google.';
   });
 
   // Photo Archive (IndexedDB, 6 themes)
@@ -921,6 +923,52 @@ function initStudio() {
     } finally {
       els.saveArchiveSubmitBtn.disabled = false;
       els.saveArchiveSubmitBtn.textContent = 'Salva nell\'archivio';
+    }
+  });
+
+  // Drag & drop files directly into Archive view
+  ['dragenter', 'dragover'].forEach((evt) => {
+    els.archiveView.addEventListener(evt, (e) => {
+      e.preventDefault();
+    });
+  });
+  els.archiveView.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    const files = Array.from(e.dataTransfer?.files || []).filter((f) => f.type.startsWith('image/'));
+    if (!files.length) return;
+    const targetTheme = state.archiveFilterTheme === 'all' ? 'altro' : state.archiveFilterTheme;
+    for (const file of files) {
+      const title = file.name.replace(/\.[^.]+$/, '') || 'Foto';
+      await savePhotoToArchive({ title, theme: targetTheme, blob: file, filename: file.name });
+    }
+    await refreshArchive();
+  });
+
+  // Global Ctrl+V paste support (from Google Photos, Drive, or any image copied to clipboard)
+  window.addEventListener('paste', async (e) => {
+    if (e.target.matches('input, textarea')) return;
+    const items = Array.from(e.clipboardData?.items || []);
+    const imgItem = items.find((it) => it.type.startsWith('image/'));
+    if (!imgItem) return;
+
+    const blob = imgItem.getAsFile();
+    if (!blob) return;
+    e.preventDefault();
+
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[T:]/g, '-');
+    const file = new File([blob], `incollata_${stamp}.png`, { type: blob.type || 'image/png' });
+
+    if (state.view === 'archive') {
+      const targetTheme = state.archiveFilterTheme === 'all' ? 'altro' : state.archiveFilterTheme;
+      await savePhotoToArchive({
+        title: `Foto ${stamp}`,
+        theme: targetTheme,
+        blob: file,
+        filename: file.name,
+      });
+      await refreshArchive();
+    } else {
+      loadPhotoFile(file);
     }
   });
 

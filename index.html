@@ -353,25 +353,31 @@
   <!-- Google Drive Dialog -->
   <dialog id="drive-dialog" class="export-dialog" aria-labelledby="drive-title">
     <div class="dialog-header">
-      <h3 id="drive-title">Prendi foto da Google Drive</h3>
+      <h3 id="drive-title">Prendi foto da Google Drive / Foto</h3>
       <button id="drive-close-btn" type="button" class="icon-btn" aria-label="Chiudi">✕</button>
     </div>
     <div class="dialog-body">
       <p class="drive-intro">
-        Apri il tuo Google Drive (o Google Foto) in una nuova scheda, scarica la fotografia desiderata e trascinala qui dentro per ritoccarla.
+        I pulsanti qui sotto aprono sempre la schermata di <strong>scelta account Google</strong>, così Margot può accedere con le proprie credenziali personali.
       </p>
 
       <div class="drive-quick-links">
-        <a id="drive-open-link" href="https://drive.google.com/drive/my-drive" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
-          Apri il mio Google Drive ↗
+        <a id="drive-open-link" href="https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fdrive.google.com%2Fdrive%2Fmy-drive" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
+          Accedi a Google Drive ↗
         </a>
-        <a href="https://photos.google.com/" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">
-          Apri Google Foto ↗
+        <a href="https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fphotos.google.com%2F" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">
+          Accedi a Google Foto ↗
         </a>
       </div>
 
+      <div class="drive-tip">
+        <strong>Come portarle subito nell'Archivio o nel Fotoritocco:</strong><br />
+        1. Da Google Foto o Drive fai <strong>tasto destro → Copia immagine</strong> (oppure <strong>Scarica</strong>).<br />
+        2. Torna qui su <em>Fotoritocco by Margot</em> e premi <strong>Ctrl+V</strong> (o trascina il file scaricato direttamente nell'<strong>Archivio</strong> o nella <strong>Camera Oscura</strong>).
+      </div>
+
       <div class="drive-folder-box">
-        <label for="drive-folder-url">Cartella foto preferita su Drive (opzionale)</label>
+        <label for="drive-folder-url">Cartella foto preferita di Margot su Drive (opzionale)</label>
         <div class="drive-folder-row">
           <input
             id="drive-folder-url"
@@ -382,13 +388,9 @@
           <button id="drive-save-folder-btn" type="button" class="btn btn-secondary btn-sm">Salva</button>
         </div>
         <p id="drive-folder-status" class="drive-note">
-          Se incolli il link della tua cartella foto di Drive, il pulsante qui sopra la aprirà direttamente.
+          Salva il link della cartella di Margot: si aprirà comunque chiedendo prima le sue credenziali Google.
         </p>
       </div>
-
-      <p class="drive-tip">
-        <strong>Suggerimento:</strong> se usi <em>Google Drive per desktop</em> su PC/Mac, puoi cliccare direttamente <strong>Apri foto</strong> e scegliere le immagini dall'unità Drive senza scaricarle prima.
-      </p>
     </div>
   </dialog>
 
