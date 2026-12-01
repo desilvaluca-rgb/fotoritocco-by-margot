@@ -62,6 +62,14 @@ const els = {
   exportCloseBtn: document.getElementById('export-close-btn'),
   exportCancelBtn: document.getElementById('export-cancel-btn'),
   exportSubmitBtn: document.getElementById('export-submit-btn'),
+  driveBtn: document.getElementById('drive-btn'),
+  emptyDriveBtn: document.getElementById('empty-drive-btn'),
+  driveDialog: document.getElementById('drive-dialog'),
+  driveCloseBtn: document.getElementById('drive-close-btn'),
+  driveOpenLink: document.getElementById('drive-open-link'),
+  driveFolderUrl: document.getElementById('drive-folder-url'),
+  driveSaveFolderBtn: document.getElementById('drive-save-folder-btn'),
+  driveFolderStatus: document.getElementById('drive-folder-status'),
 };
 
 function formatSliderValue(key, val) {
@@ -490,6 +498,60 @@ function initStudio() {
     els.exportQualityVal.textContent = `${els.exportQuality.value}%`;
   });
   els.exportForm.addEventListener('submit', handleExport);
+
+  // Google Drive modal & favorite folder
+  const DRIVE_FOLDER_KEY = 'fotoritocco_margot_drive_folder_v1';
+  const DEFAULT_DRIVE_URL = 'https://drive.google.com/drive/my-drive';
+
+  const loadSavedDriveFolder = () => {
+    try {
+      const saved = localStorage.getItem(DRIVE_FOLDER_KEY);
+      if (saved && /^https:\/\/drive\.google\.com\//i.test(saved)) {
+        els.driveFolderUrl.value = saved;
+        els.driveOpenLink.href = saved;
+        els.driveOpenLink.textContent = 'Apri la mia cartella Drive ↗';
+        els.driveFolderStatus.textContent = 'Cartella preferita salvata.';
+        return;
+      }
+    } catch {
+      // ignore
+    }
+    els.driveOpenLink.href = DEFAULT_DRIVE_URL;
+    els.driveOpenLink.textContent = 'Apri il mio Google Drive ↗';
+  };
+  loadSavedDriveFolder();
+
+  const openDriveModal = (e) => {
+    e?.stopPropagation();
+    loadSavedDriveFolder();
+    els.driveDialog.showModal();
+  };
+
+  els.driveBtn.addEventListener('click', openDriveModal);
+  els.emptyDriveBtn.addEventListener('click', openDriveModal);
+  els.driveCloseBtn.addEventListener('click', () => els.driveDialog.close());
+  els.driveDialog.addEventListener('click', (e) => {
+    if (e.target === els.driveDialog) els.driveDialog.close();
+  });
+
+  els.driveSaveFolderBtn.addEventListener('click', () => {
+    const val = els.driveFolderUrl.value.trim();
+    if (!val) {
+      try { localStorage.removeItem(DRIVE_FOLDER_KEY); } catch { /* ignore */ }
+      els.driveOpenLink.href = DEFAULT_DRIVE_URL;
+      els.driveOpenLink.textContent = 'Apri il mio Google Drive ↗';
+      els.driveFolderStatus.textContent = 'Ripristinato il link predefinito di Google Drive.';
+      return;
+    }
+    if (!/^https:\/\/drive\.google\.com\//i.test(val)) {
+      els.driveFolderStatus.textContent = 'Inserisci un link valido che inizi con https://drive.google.com/';
+      return;
+    }
+    try { localStorage.setItem(DRIVE_FOLDER_KEY, val); } catch { /* ignore */ }
+    els.driveOpenLink.href = val;
+    els.driveOpenLink.textContent = 'Apri la mia cartella Drive ↗';
+    els.driveFolderStatus.textContent = 'Cartella salvata! Ora il pulsante aprirà direttamente questa cartella.';
+  });
 
   // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {

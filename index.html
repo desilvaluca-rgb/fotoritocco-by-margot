@@ -79,6 +79,14 @@
       <div class="topbar-actions">
         <input id="file-input" type="file" accept="image/*" hidden />
         <button id="open-btn" type="button" class="btn btn-secondary btn-sm">Apri foto</button>
+        <button id="drive-btn" type="button" class="btn btn-secondary btn-sm" title="Apri il tuo Google Drive per prendere le foto">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2L2 19h6l10-17z"></path>
+            <path d="M22 19l-6-10h-6l6 10z"></path>
+            <path d="M2 19h20l-3-5H5z"></path>
+          </svg>
+          Google Drive
+        </button>
         <button id="undo-btn" type="button" class="btn btn-ghost btn-sm" disabled title="Annulla (Ctrl+Z)">Annulla</button>
         <button id="redo-btn" type="button" class="btn btn-ghost btn-sm" disabled title="Ripristina (Ctrl+Shift+Z)">Ripristina</button>
         <button id="compare-btn" type="button" class="btn btn-ghost btn-sm" disabled title="Tieni premuto o clicca per Prima / Dopo (tasto \)">Prima / Dopo</button>
@@ -100,6 +108,9 @@
           </div>
           <h2>Trascina qui una fotografia</h2>
           <p>oppure <span class="accent-link">selezionala dal dispositivo</span> (JPG, PNG, WebP, AVIF)</p>
+          <div class="empty-drive-wrap">
+            <button id="empty-drive-btn" type="button" class="btn btn-secondary btn-sm">Apri Google Drive / Foto</button>
+          </div>
           <p class="empty-hint">Elaborazione 100% locale nel browser · Esportazione a piena risoluzione</p>
         </div>
 
@@ -282,6 +293,48 @@
         <button id="export-submit-btn" type="submit" class="btn btn-primary">Scarica foto</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Google Drive Dialog -->
+  <dialog id="drive-dialog" class="export-dialog" aria-labelledby="drive-title">
+    <div class="dialog-header">
+      <h3 id="drive-title">Prendi foto da Google Drive</h3>
+      <button id="drive-close-btn" type="button" class="icon-btn" aria-label="Chiudi">✕</button>
+    </div>
+    <div class="dialog-body">
+      <p class="drive-intro">
+        Apri il tuo Google Drive (o Google Foto) in una nuova scheda, scarica la fotografia desiderata e trascinala qui dentro per ritoccarla.
+      </p>
+
+      <div class="drive-quick-links">
+        <a id="drive-open-link" href="https://drive.google.com/drive/my-drive" target="_blank" rel="noopener noreferrer" class="btn btn-primary">
+          Apri il mio Google Drive ↗
+        </a>
+        <a href="https://photos.google.com/" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">
+          Apri Google Foto ↗
+        </a>
+      </div>
+
+      <div class="drive-folder-box">
+        <label for="drive-folder-url">Cartella foto preferita su Drive (opzionale)</label>
+        <div class="drive-folder-row">
+          <input
+            id="drive-folder-url"
+            type="url"
+            class="dark-input"
+            placeholder="https://drive.google.com/drive/folders/..."
+          />
+          <button id="drive-save-folder-btn" type="button" class="btn btn-secondary btn-sm">Salva</button>
+        </div>
+        <p id="drive-folder-status" class="drive-note">
+          Se incolli il link della tua cartella foto di Drive, il pulsante qui sopra la aprirà direttamente.
+        </p>
+      </div>
+
+      <p class="drive-tip">
+        <strong>Suggerimento:</strong> se usi <em>Google Drive per desktop</em> su PC/Mac, puoi cliccare direttamente <strong>Apri foto</strong> e scegliere le immagini dall'unità Drive senza scaricarle prima.
+      </p>
+    </div>
   </dialog>
 
   <script type="module" src="/src/main.js"></script>
