@@ -1,5 +1,8 @@
 const SALT = 'fotoritocco-by-margot::v1::';
-const EXPECTED_HASH = '6da54e3adf0593125d610904ddefb4da043fb71efffd82ac1ca3288b8c1fffe9';
+const EXPECTED_HASHES = new Set([
+  'f0ba8cec0dfc15bf36ac5e52ed8d80ce697ad8d6d5ff332b3ad9c375bb80a305',
+  '6da54e3adf0593125d610904ddefb4da043fb71efffd82ac1ca3288b8c1fffe9',
+]);
 const STORAGE_KEY = 'fotoritocco_margot_auth_v1';
 
 async function sha256Hex(text) {
@@ -13,8 +16,8 @@ async function sha256Hex(text) {
 export function isAlreadyUnlocked() {
   try {
     return (
-      localStorage.getItem(STORAGE_KEY) === EXPECTED_HASH ||
-      sessionStorage.getItem(STORAGE_KEY) === EXPECTED_HASH
+      EXPECTED_HASHES.has(localStorage.getItem(STORAGE_KEY)) ||
+      EXPECTED_HASHES.has(sessionStorage.getItem(STORAGE_KEY))
     );
   } catch {
     return false;
@@ -86,14 +89,14 @@ export function initAuthGate(onUnlock) {
     }
 
     try {
-      const hash = await sha256Hex(SALT + candidate);
-      if (hash === EXPECTED_HASH) {
+      const hash = await sha256Hex(SALT + candidate.trim());
+      if (EXPECTED_HASHES.has(hash)) {
         try {
           if (rememberBox.checked) {
-            localStorage.setItem(STORAGE_KEY, EXPECTED_HASH);
+            localStorage.setItem(STORAGE_KEY, hash);
             sessionStorage.removeItem(STORAGE_KEY);
           } else {
-            sessionStorage.setItem(STORAGE_KEY, EXPECTED_HASH);
+            sessionStorage.setItem(STORAGE_KEY, hash);
             localStorage.removeItem(STORAGE_KEY);
           }
         } catch {
