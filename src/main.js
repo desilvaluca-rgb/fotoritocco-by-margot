@@ -1,4 +1,5 @@
 import './styles.css';
+import { zipSync } from 'fflate';
 import { initAuthGate } from './authGate.js';
 import { DEFAULT_ADJUSTMENTS, PHOTO_PRESETS } from './presets.js';
 import {
@@ -49,6 +50,7 @@ const els = {
   archiveSearch: document.getElementById('archive-search'),
   archiveImportInput: document.getElementById('archive-import-input'),
   archiveImportBtn: document.getElementById('archive-import-btn'),
+  archiveZipBtn: document.getElementById('archive-zip-btn'),
   archiveThemeBar: document.getElementById('archive-theme-bar'),
   archiveEmpty: document.getElementById('archive-empty'),
   archiveGrid: document.getElementById('archive-grid'),
@@ -616,6 +618,23 @@ function initStudio() {
     state.archiveThumbUrls = [];
   };
 
+  let currentFilteredArchive = [];
+
+  const getFilteredArchive = () => {
+    const q = state.archiveSearch.trim().toLowerCase();
+    return state.archiveItems.filter((item) => {
+      if (state.archiveFilterTheme !== 'all' && item.theme !== state.archiveFilterTheme) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        (item.title || '').toLowerCase().includes(q) ||
+        (item.note || '').toLowerCase().includes(q) ||
+        getThemeLabel(item.theme).toLowerCase().includes(q)
+      );
+    });
+  };
+
   const renderArchive = () => {
     els.archiveCountBadge.textContent = String(state.archiveItems.length);
 
@@ -649,18 +668,10 @@ function initStudio() {
       els.archiveThemeBar.appendChild(btn);
     }
 
-    const q = state.archiveSearch.trim().toLowerCase();
-    const filtered = state.archiveItems.filter((item) => {
-      if (state.archiveFilterTheme !== 'all' && item.theme !== state.archiveFilterTheme) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        (item.title || '').toLowerCase().includes(q) ||
-        (item.note || '').toLowerCase().includes(q) ||
-        getThemeLabel(item.theme).toLowerCase().includes(q)
-      );
-    });
+    const filtered = getFilteredArchive();
+    currentFilteredArchive = filtered;
+    els.archiveZipBtn.disabled = filtered.length === 0;
+    els.archiveZipBtn.textContent = filtered.length > 0 ? `Scarica ZIP (${filtered.length})` : 'Scarica ZIP';
 
     revokeArchiveThumbs();
     els.archiveGrid.innerHTML = '';
@@ -817,6 +828,51 @@ function initStudio() {
     } finally {
       els.archiveImportBtn.disabled = false;
       els.archiveImportBtn.textContent = '+ Importa foto';
+    }
+  });
+
+  // Download currently visible archive photos as ZIP (with theme subfolders when viewing "Tutte")
+  els.archiveZipBtn.addEventListener('click', async () => {
+    const list = currentFilteredArchive;
+    if (!list.length) return;
+
+    els.archiveZipBtn.disabled = true;
+    els.archiveZipBtn.textContent = 'Creazione ZIP…';
+    try {
+      const entries = {};
+      const usedPaths = new Set();
+      const useSubfolders = state.archiveFilterTheme === 'all';
+
+      for (const item of list) {
+        const rawName = (item.filename || `${item.title || 'foto'}.jpg`).replace(/[\\/:*?"<>|]/g, '_');
+        const folder = useSubfolders ? `${getThemeLabel(item.theme)}/` : '';
+        let path = `${folder}${rawName}`;
+        let c = 1;
+        while (usedPaths.has(path)) {
+          const dot = rawName.lastIndexOf('.');
+          const unique = dot === -1 ? `${rawName}_${c}` : `${rawName.slice(0, dot)}_${c}${rawName.slice(dot)}`;
+          path = `${folder}${unique}`;
+          c++;
+        }
+        usedPaths.add(path);
+        entries[path] = new Uint8Array(await item.blob.arrayBuffer());
+      }
+
+      const zipped = zipSync(entries, { level: 0 });
+      const zipBlob = new Blob([zipped], { type: 'application/zip' });
+      const dlUrl = URL.createObjectURL(zipBlob);
+      const a = document.createElement('a');
+      a.href = dlUrl;
+      const slug = state.archiveFilterTheme === 'all' ? 'archivio_completo' : state.archiveFilterTheme;
+      a.download = `margot_${slug}_${new Date().toISOString().slice(0, 10)}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(dlUrl), 5000);
+    } finally {
+      els.archiveZipBtn.disabled = currentFilteredArchive.length === 0;
+      els.archiveZipBtn.textContent =
+        currentFilteredArchive.length > 0 ? `Scarica ZIP (${currentFilteredArchive.length})` : 'Scarica ZIP';
     }
   });
 
