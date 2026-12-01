@@ -87,16 +87,20 @@
           </svg>
           Google Drive
         </button>
+        <button id="archive-toggle-btn" type="button" class="btn btn-secondary btn-sm" title="Apri l'archivio fotografico per temi">
+          Archivio <span id="archive-count-badge" class="count-badge mono">0</span>
+        </button>
         <button id="undo-btn" type="button" class="btn btn-ghost btn-sm" disabled title="Annulla (Ctrl+Z)">Annulla</button>
         <button id="redo-btn" type="button" class="btn btn-ghost btn-sm" disabled title="Ripristina (Ctrl+Shift+Z)">Ripristina</button>
         <button id="compare-btn" type="button" class="btn btn-ghost btn-sm" disabled title="Tieni premuto o clicca per Prima / Dopo (tasto \)">Prima / Dopo</button>
         <button id="reset-all-btn" type="button" class="btn btn-ghost btn-sm" disabled>Azzera</button>
+        <button id="save-archive-btn" type="button" class="btn btn-secondary btn-sm" disabled title="Salva questa foto nell'archivio per tema">Salva in archivio</button>
         <button id="export-btn" type="button" class="btn btn-primary btn-sm" disabled>Esporta</button>
         <button id="lock-btn" type="button" class="btn btn-ghost btn-sm" title="Blocca sessione">Blocca</button>
       </div>
     </header>
 
-    <div class="studio-layout">
+    <div id="studio-layout" class="studio-layout">
       <main class="stage-area">
         <div id="empty-dropzone" class="empty-dropzone" role="button" tabindex="0">
           <div class="empty-icon" aria-hidden="true">
@@ -254,7 +258,57 @@
         </div>
       </aside>
     </div>
+
+    <section id="archive-view" class="archive-view hidden" aria-label="Archivio fotografico per temi">
+      <div class="archive-toolbar">
+        <div class="archive-heading">
+          <h2>Archivio Foto</h2>
+          <p class="archive-sub">Salvato in locale su questo dispositivo · Diviso per temi</p>
+        </div>
+        <div class="archive-actions">
+          <input id="archive-search" type="search" class="dark-input archive-search" placeholder="Cerca per titolo o nota…" />
+          <input id="archive-import-input" type="file" accept="image/*" multiple hidden />
+          <button id="archive-import-btn" type="button" class="btn btn-primary btn-sm">+ Importa foto</button>
+          <button id="archive-back-btn" type="button" class="btn btn-secondary btn-sm">Torna al fotoritocco</button>
+        </div>
+      </div>
+
+      <div id="archive-theme-bar" class="archive-theme-bar" role="tablist" aria-label="Temi archivio"></div>
+
+      <div id="archive-empty" class="archive-empty hidden">
+        <p>Nessuna fotografia in questo tema.</p>
+        <p class="archive-empty-hint">Clicca <strong>+ Importa foto</strong> qui sopra oppure apri una foto in camera oscura e premi <strong>Salva in archivio</strong>.</p>
+      </div>
+
+      <div id="archive-grid" class="archive-grid"></div>
+    </section>
   </div>
+
+  <!-- Save to Archive dialog -->
+  <dialog id="save-archive-dialog" class="export-dialog" aria-labelledby="save-archive-title">
+    <div class="dialog-header">
+      <h3 id="save-archive-title">Salva foto nell'archivio</h3>
+      <button id="save-archive-close-btn" type="button" class="icon-btn" aria-label="Chiudi">✕</button>
+    </div>
+    <form id="save-archive-form" class="dialog-body">
+      <div class="form-row">
+        <label for="archive-photo-title">Titolo</label>
+        <input id="archive-photo-title" type="text" class="dark-input" placeholder="Es. Pettirosso sul ramo" required />
+      </div>
+      <div class="form-row">
+        <label for="archive-photo-theme">Tema</label>
+        <select id="archive-photo-theme" class="dark-select"></select>
+      </div>
+      <div class="form-row">
+        <label for="archive-photo-note">Nota (opzionale — luogo, obiettivo, luce)</label>
+        <input id="archive-photo-note" type="text" class="dark-input" placeholder="Es. 200mm f/4, luce del mattino" />
+      </div>
+      <div class="dialog-actions">
+        <button id="save-archive-cancel-btn" type="button" class="btn btn-ghost">Annulla</button>
+        <button id="save-archive-submit-btn" type="submit" class="btn btn-primary">Salva nell'archivio</button>
+      </div>
+    </form>
+  </dialog>
 
   <!-- Export dialog -->
   <dialog id="export-dialog" class="export-dialog" aria-labelledby="export-title">

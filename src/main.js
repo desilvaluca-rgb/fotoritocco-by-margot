@@ -6,6 +6,14 @@ import {
   drawHistogram,
   renderGeometryToCanvas,
 } from './engine.js';
+import {
+  ARCHIVE_THEMES,
+  deleteArchivePhoto,
+  getThemeLabel,
+  listArchivePhotos,
+  savePhotoToArchive,
+  updateArchivePhotoTheme,
+} from './archiveDb.js';
 
 const PREVIEW_MAX_EDGE = 1400;
 
@@ -24,9 +32,34 @@ const state = {
   activePreset: 'original',
   activeTab: 'light',
   renderRaf: null,
+  view: 'studio', // 'studio' | 'archive'
+  archiveItems: [],
+  archiveFilterTheme: 'all',
+  archiveSearch: '',
+  archiveThumbUrls: [],
 };
 
 const els = {
+  studioLayout: document.getElementById('studio-layout'),
+  archiveView: document.getElementById('archive-view'),
+  archiveToggleBtn: document.getElementById('archive-toggle-btn'),
+  archiveCountBadge: document.getElementById('archive-count-badge'),
+  saveArchiveBtn: document.getElementById('save-archive-btn'),
+  archiveBackBtn: document.getElementById('archive-back-btn'),
+  archiveSearch: document.getElementById('archive-search'),
+  archiveImportInput: document.getElementById('archive-import-input'),
+  archiveImportBtn: document.getElementById('archive-import-btn'),
+  archiveThemeBar: document.getElementById('archive-theme-bar'),
+  archiveEmpty: document.getElementById('archive-empty'),
+  archiveGrid: document.getElementById('archive-grid'),
+  saveArchiveDialog: document.getElementById('save-archive-dialog'),
+  saveArchiveForm: document.getElementById('save-archive-form'),
+  saveArchiveCloseBtn: document.getElementById('save-archive-close-btn'),
+  saveArchiveCancelBtn: document.getElementById('save-archive-cancel-btn'),
+  saveArchiveSubmitBtn: document.getElementById('save-archive-submit-btn'),
+  archivePhotoTitle: document.getElementById('archive-photo-title'),
+  archivePhotoTheme: document.getElementById('archive-photo-theme'),
+  archivePhotoNote: document.getElementById('archive-photo-note'),
   fileInput: document.getElementById('file-input'),
   openBtn: document.getElementById('open-btn'),
   undoBtn: document.getElementById('undo-btn'),
@@ -107,6 +140,7 @@ function syncControlsFromState() {
   els.compareBtn.disabled = !state.sourceImg;
   els.compareBtn.classList.toggle('active', state.compareMode);
   els.resetAllBtn.disabled = !state.sourceImg;
+  els.saveArchiveBtn.disabled = !state.sourceImg;
   els.exportBtn.disabled = !state.sourceImg;
 }
 
@@ -551,6 +585,287 @@ function initStudio() {
     els.driveOpenLink.href = val;
     els.driveOpenLink.textContent = 'Apri la mia cartella Drive ↗';
     els.driveFolderStatus.textContent = 'Cartella salvata! Ora il pulsante aprirà direttamente questa cartella.';
+  });
+
+  // Photo Archive (IndexedDB, 6 themes)
+  const populateArchiveThemeSelect = (selectEl, selectedId) => {
+    selectEl.innerHTML = '';
+    for (const theme of ARCHIVE_THEMES) {
+      const opt = document.createElement('option');
+      opt.value = theme.id;
+      opt.textContent = theme.label;
+      if (theme.id === selectedId) opt.selected = true;
+      selectEl.appendChild(opt);
+    }
+  };
+  populateArchiveThemeSelect(els.archivePhotoTheme, 'uccelli');
+
+  const switchView = (nextView) => {
+    state.view = nextView;
+    const inArchive = nextView === 'archive';
+    els.studioLayout.classList.toggle('hidden', inArchive);
+    els.archiveView.classList.toggle('hidden', !inArchive);
+    els.archiveToggleBtn.classList.toggle('active', inArchive);
+    if (inArchive) {
+      renderArchive();
+    }
+  };
+
+  const revokeArchiveThumbs = () => {
+    for (const url of state.archiveThumbUrls) URL.revokeObjectURL(url);
+    state.archiveThumbUrls = [];
+  };
+
+  const renderArchive = () => {
+    els.archiveCountBadge.textContent = String(state.archiveItems.length);
+
+    // Theme filter bar with live counts
+    const counts = { all: state.archiveItems.length };
+    for (const t of ARCHIVE_THEMES) counts[t.id] = 0;
+    for (const it of state.archiveItems) {
+      counts[it.theme] = (counts[it.theme] || 0) + 1;
+    }
+
+    els.archiveThemeBar.innerHTML = '';
+    const allTabs = [{ id: 'all', label: 'Tutte' }, ...ARCHIVE_THEMES];
+    for (const tab of allTabs) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `theme-pill ${state.archiveFilterTheme === tab.id ? 'active' : ''}`.trim();
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(state.archiveFilterTheme === tab.id));
+
+      const lbl = document.createElement('span');
+      lbl.textContent = tab.label;
+      const cnt = document.createElement('span');
+      cnt.className = 'theme-pill-count';
+      cnt.textContent = String(counts[tab.id] || 0);
+      btn.append(lbl, cnt);
+
+      btn.addEventListener('click', () => {
+        state.archiveFilterTheme = tab.id;
+        renderArchive();
+      });
+      els.archiveThemeBar.appendChild(btn);
+    }
+
+    const q = state.archiveSearch.trim().toLowerCase();
+    const filtered = state.archiveItems.filter((item) => {
+      if (state.archiveFilterTheme !== 'all' && item.theme !== state.archiveFilterTheme) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        (item.title || '').toLowerCase().includes(q) ||
+        (item.note || '').toLowerCase().includes(q) ||
+        getThemeLabel(item.theme).toLowerCase().includes(q)
+      );
+    });
+
+    revokeArchiveThumbs();
+    els.archiveGrid.innerHTML = '';
+    els.archiveEmpty.classList.toggle('hidden', filtered.length > 0);
+
+    for (const item of filtered) {
+      const card = document.createElement('article');
+      card.className = 'archive-card';
+
+      const thumbWrap = document.createElement('div');
+      thumbWrap.className = 'archive-thumb-wrap';
+      thumbWrap.title = 'Clicca per aprire nel fotoritocco';
+
+      const thumbUrl = URL.createObjectURL(item.thumbBlob || item.blob);
+      state.archiveThumbUrls.push(thumbUrl);
+      const img = document.createElement('img');
+      img.src = thumbUrl;
+      img.alt = item.title;
+      img.loading = 'lazy';
+      thumbWrap.appendChild(img);
+
+      const tag = document.createElement('span');
+      tag.className = 'archive-theme-tag';
+      tag.textContent = getThemeLabel(item.theme);
+      thumbWrap.appendChild(tag);
+
+      const openInEditor = () => {
+        const file = new File([item.blob], item.filename || `${item.title}.jpg`, {
+          type: item.mime || 'image/jpeg',
+        });
+        loadPhotoFile(file);
+        switchView('studio');
+      };
+      thumbWrap.addEventListener('click', openInEditor);
+
+      const body = document.createElement('div');
+      body.className = 'archive-card-body';
+
+      const titleEl = document.createElement('h3');
+      titleEl.className = 'archive-card-title';
+      titleEl.textContent = item.title;
+      titleEl.title = item.title;
+      body.appendChild(titleEl);
+
+      if (item.note) {
+        const noteEl = document.createElement('p');
+        noteEl.className = 'archive-card-note';
+        noteEl.textContent = item.note;
+        noteEl.title = item.note;
+        body.appendChild(noteEl);
+      }
+
+      const dateStr = new Date(item.createdAt).toLocaleDateString('it-IT', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+      const metaEl = document.createElement('div');
+      metaEl.className = 'archive-card-meta mono';
+      metaEl.textContent = `${item.width}×${item.height} · ${dateStr}`;
+      body.appendChild(metaEl);
+
+      const actions = document.createElement('div');
+      actions.className = 'archive-card-actions';
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn btn-secondary btn-sm';
+      editBtn.textContent = 'Ritocca';
+      editBtn.addEventListener('click', openInEditor);
+      actions.appendChild(editBtn);
+
+      const dlBtn = document.createElement('button');
+      dlBtn.type = 'button';
+      dlBtn.className = 'btn btn-ghost btn-sm';
+      dlBtn.textContent = 'Scarica';
+      dlBtn.addEventListener('click', () => {
+        const dlUrl = URL.createObjectURL(item.blob);
+        const a = document.createElement('a');
+        a.href = dlUrl;
+        a.download = item.filename || `${item.title}.jpg`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(dlUrl), 4000);
+      });
+      actions.appendChild(dlBtn);
+
+      const themeSelect = document.createElement('select');
+      themeSelect.className = 'dark-select archive-theme-select';
+      themeSelect.setAttribute('aria-label', `Tema per ${item.title}`);
+      populateArchiveThemeSelect(themeSelect, item.theme);
+      themeSelect.addEventListener('change', async () => {
+        await updateArchivePhotoTheme(item.id, themeSelect.value);
+        await refreshArchive();
+      });
+      actions.appendChild(themeSelect);
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'icon-btn';
+      delBtn.title = 'Elimina dall\'archivio';
+      delBtn.setAttribute('aria-label', `Elimina ${item.title}`);
+      delBtn.textContent = '✕';
+      delBtn.addEventListener('click', async () => {
+        if (!window.confirm(`Eliminare "${item.title}" dall'archivio?`)) return;
+        await deleteArchivePhoto(item.id);
+        await refreshArchive();
+      });
+      actions.appendChild(delBtn);
+
+      body.appendChild(actions);
+      card.append(thumbWrap, body);
+      els.archiveGrid.appendChild(card);
+    }
+  };
+
+  const refreshArchive = async () => {
+    try {
+      state.archiveItems = await listArchivePhotos();
+      els.archiveCountBadge.textContent = String(state.archiveItems.length);
+      if (state.view === 'archive') renderArchive();
+    } catch {
+      // ignore IndexedDB errors
+    }
+  };
+  refreshArchive();
+
+  els.archiveToggleBtn.addEventListener('click', () => {
+    switchView(state.view === 'archive' ? 'studio' : 'archive');
+  });
+  els.archiveBackBtn.addEventListener('click', () => switchView('studio'));
+  els.archiveSearch.addEventListener('input', (e) => {
+    state.archiveSearch = e.target.value;
+    renderArchive();
+  });
+
+  // Direct import into Archive (uses currently selected theme or 'altro')
+  els.archiveImportBtn.addEventListener('click', () => els.archiveImportInput.click());
+  els.archiveImportInput.addEventListener('change', async (e) => {
+    const files = Array.from(e.target.files || []).filter((f) => f.type.startsWith('image/'));
+    els.archiveImportInput.value = '';
+    if (!files.length) return;
+
+    const targetTheme = state.archiveFilterTheme === 'all' ? 'altro' : state.archiveFilterTheme;
+    els.archiveImportBtn.disabled = true;
+    els.archiveImportBtn.textContent = 'Salvataggio…';
+    try {
+      for (const file of files) {
+        const title = file.name.replace(/\.[^.]+$/, '') || 'Foto';
+        await savePhotoToArchive({ title, theme: targetTheme, blob: file, filename: file.name });
+      }
+      await refreshArchive();
+    } finally {
+      els.archiveImportBtn.disabled = false;
+      els.archiveImportBtn.textContent = '+ Importa foto';
+    }
+  });
+
+  // Save current edited photo to Archive
+  els.saveArchiveBtn.addEventListener('click', () => {
+    if (!state.sourceImg) return;
+    els.archivePhotoTitle.value = state.sourceName;
+    els.archivePhotoNote.value = '';
+    if (state.archiveFilterTheme !== 'all') {
+      els.archivePhotoTheme.value = state.archiveFilterTheme;
+    }
+    els.saveArchiveDialog.showModal();
+  });
+  els.saveArchiveCloseBtn.addEventListener('click', () => els.saveArchiveDialog.close());
+  els.saveArchiveCancelBtn.addEventListener('click', () => els.saveArchiveDialog.close());
+  els.saveArchiveForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!state.sourceImg) return;
+
+    els.saveArchiveSubmitBtn.disabled = true;
+    els.saveArchiveSubmitBtn.textContent = 'Salvataggio…';
+    await new Promise((r) => setTimeout(r, 30));
+
+    try {
+      const fullCanvas = renderGeometryToCanvas(state.sourceImg, state.adj, 2560);
+      const ctx = fullCanvas.getContext('2d', { willReadFrequently: true });
+      const imgData = ctx.getImageData(0, 0, fullCanvas.width, fullCanvas.height);
+      applyPhotographicPipeline(imgData, state.adj);
+      ctx.putImageData(imgData, 0, 0);
+
+      const blob = await new Promise((resolve) => fullCanvas.toBlob(resolve, 'image/jpeg', 0.92));
+      const title = els.archivePhotoTitle.value.trim() || state.sourceName;
+      const theme = els.archivePhotoTheme.value;
+      const note = els.archivePhotoNote.value.trim();
+
+      await savePhotoToArchive({
+        title,
+        theme,
+        note,
+        blob,
+        filename: `${title}.jpg`,
+      });
+      await refreshArchive();
+      els.saveArchiveDialog.close();
+      els.stageStatus.textContent = `Salvata nell'archivio (${getThemeLabel(theme)})`;
+    } finally {
+      els.saveArchiveSubmitBtn.disabled = false;
+      els.saveArchiveSubmitBtn.textContent = 'Salva nell\'archivio';
+    }
   });
 
   // Keyboard shortcuts
